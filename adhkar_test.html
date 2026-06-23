@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>أذكار المساء</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: #0d0d0d;
+    color: #f0ece0;
+    font-family: 'Amiri', serif;
+    overflow: hidden;
+  }
+
+  #app {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding: 48px 32px 40px;
+  }
+
+  #counter {
+    font-size: 13px;
+    color: #5a5446;
+    letter-spacing: .1em;
+    font-family: sans-serif;
+  }
+
+  #dhikrWrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #dhikrText {
+    font-size: clamp(28px, 6vw, 42px);
+    line-height: 2.2;
+    text-align: center;
+    direction: rtl;
+    transition: opacity .4s ease;
+  }
+
+  #dhikrText.fade { opacity: 0; }
+
+  .w {
+    display: inline;
+    opacity: 0.5;
+    transition: opacity .15s ease;
+  }
+  .w.lit { opacity: 1; }
+
+  #nav {
+    display: flex;
+    gap: 12px;
+    opacity: 0;
+    pointer-events: auto;
+    height: 56px;
+  }
+  .navBtn {
+    flex: 1;
+    cursor: pointer;
+    background: transparent;
+    border: none;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="counter">١ / ٥</div>
+  <div id="dhikrWrap">
+    <div id="dhikrText"></div>
+  </div>
+  <div id="nav">
+    <button class="navBtn" id="prevBtn"></button>
+    <button class="navBtn" id="nextBtn"></button>
+  </div>
+</div>
+
+<audio id="player"></audio>
+
+<script>
+const adhkar = [
+  { file: 'seg_01.mp3', text: 'بِسْمِ اللَّهِ الرَّحْمنِ الرَّحِيمِ' },
+  { file: 'seg_02.mp3', text: 'الْحَمْدُ لِلَّهِ وَالصَّلَاةُ وَالسَّلَامُ عَلَى رَسُولِ اللَّهِ' },
+  { file: 'seg_03.mp3', text: 'بِسْمِ اللَّهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ' },
+  { file: 'seg_04.mp3', text: 'أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ' },
+  { file: 'seg_05.mp3', text: 'رَضِيتُ بِاللَّهِ رَبًّا وَبِالْإِسْلَامِ دِينًا وَبِمُحَمَّدٍ صَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ نَبِيًّا وَرَسُولًا' },
+];
+
+const player    = document.getElementById('player');
+const dhikrText = document.getElementById('dhikrText');
+const counter   = document.getElementById('counter');
+const prevBtn   = document.getElementById('prevBtn');
+const nextBtn   = document.getElementById('nextBtn');
+
+function toAr(n) {
+  return n.toString().replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]);
+}
+
+let current = 0;
+let wordEls = [];
+let synth = window.speechSynthesis;
+let utter = null;
+
+function buildWords(text) {
+  return text.split(/\s+/).map((w, i) =>
+    `<span class="w" data-i="${i}">${w}</span>`
+  ).join(' ');
+}
+
+function clearLit() {
+  wordEls.forEach(w => w.classList.remove('lit'));
+}
+
+function startHighlight(text) {
+  if (!synth) return;
+  synth.cancel();
+
+  utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'ar-SA';
+  utter.volume = 0; // مكتوم تماماً
+  utter.rate = 0.85;
+
+  const voices = synth.getVoices();
+  const arVoice = voices.find(v => v.lang.startsWith('ar'));
+  if (arVoice) utter.voice = arVoice;
+
+  const words = text.split(/\s+/);
+
+  utter.onboundary = (e) => {
+    if (e.name !== 'word') return;
+    clearLit();
+    let charCount = 0;
+    for (let i = 0; i < words.length; i++) {
+      if (charCount >= e.charIndex) {
+        wordEls[i]?.classList.add('lit');
+        break;
+      }
+      charCount += words[i].length + 1;
+    }
+  };
+
+  utter.onend = () => clearLit();
+
+  synth.speak(utter);
+}
+
+function goTo(i) {
+  if (i < 0 || i >= adhkar.length) return;
+
+  if (synth) synth.cancel();
+  dhikrText.classList.add('fade');
+
+  setTimeout(() => {
+    current = i;
+    const d = adhkar[current];
+
+    dhikrText.innerHTML = buildWords(d.text);
+    wordEls = Array.from(dhikrText.querySelectorAll('.w'));
+    counter.textContent = `${toAr(current + 1)} / ${toAr(adhkar.length)}`;
+
+    dhikrText.classList.remove('fade');
+
+    player.src = d.file;
+    player.play().catch(() => {});
+
+    // ابدأ الـ highlight بعد ما الصوت يبدأ
+    player.addEventListener('playing', function onPlaying() {
+      player.removeEventListener('playing', onPlaying);
+      startHighlight(d.text);
+    }, { once: true });
+
+  }, 300);
+}
+
+player.addEventListener('ended', () => {
+  if (synth) synth.cancel();
+  if (current < adhkar.length - 1) {
+    setTimeout(() => goTo(current + 1), 800);
+  } else {
+    counter.textContent = 'اكتملت الأذكار ✓';
+  }
+});
+
+prevBtn.addEventListener('click', () => { player.pause(); goTo(current - 1); });
+nextBtn.addEventListener('click', () => { player.pause(); goTo(current + 1); });
+
+// load voices
+synth.getVoices();
+synth.addEventListener('voiceschanged', () => synth.getVoices());
+
+goTo(0);
+</script>
+</body>
+</html>
